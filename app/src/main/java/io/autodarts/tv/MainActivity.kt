@@ -28,7 +28,7 @@ class MainActivity : Activity() {
         // NOTE: .com, not .io — the "Tools for Autodarts" content scripts are
         // built against play.autodarts.com. Both hosts serve the same app and
         // the same Keycloak realm, so the session survives the switch.
-        const val START_URL = "https://play.autodarts.com"
+        const val START_URL = "https://play.autodarts.com/boards/1ba1bcc2-f5bf-492b-b3ca-afd355cd4b59/follow"
 
         /** Only this host gets the extension injected. Keycloak pages do not. */
         private const val TFA_HOST = "play.autodarts.com"
