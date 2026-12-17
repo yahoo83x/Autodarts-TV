@@ -18,7 +18,7 @@
   if (window.__tvViewport) return;
   window.__tvViewport = true;
 
-  var LAYOUT_WIDTH = 1280;
+  var LAYOUT_WIDTH = 720;
   var CONTENT = 'width=' + LAYOUT_WIDTH;
 
   function apply() {
@@ -29,7 +29,7 @@
   }
 
   // Never widen a screen that is already at least this wide in CSS pixels.
-  if (window.screen && Math.max(screen.width, screen.height) >= LAYOUT_WIDTH) return;
+  if (window.screen && screen.width >= LAYOUT_WIDTH) return;
 
   apply();
   // Catches the tag being parsed, and the page putting its own value back.
