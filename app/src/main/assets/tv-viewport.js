@@ -1,18 +1,3 @@
-// Lays the page out at a TV-appropriate width.
-//
-// A 1080p TV reports density 320, which gives a WebView 960x540 CSS pixels: a
-// phone-sized canvas blown up 2x. Autodarts Play then shows its narrow layout
-// (no friends column, two cards per screen), and its user drawer — 726px tall,
-// not scrollable — loses Logout and the language picker off the bottom edge.
-// 1280x720 is the size web UIs for televisions are designed around: the desktop
-// layout appears, the drawer fits, and text is still large from a sofa.
-//
-// Done by rewriting the page's own <meta name="viewport"> rather than natively:
-// a WebView takes its scale from the real display and ignores a density
-// override on its Context (tried on a SHIELD, Android 11, WebView 157).
-// Requires settings.useWideViewPort = true, which MainActivity sets.
-//
-// Injected at document_start, before the meta tag exists, hence the observer.
 (function () {
   'use strict';
   if (window.__tvViewport) return;
@@ -28,15 +13,147 @@
     return true;
   }
 
-  // Never widen a screen that is already at least this wide in CSS pixels.
   if (window.screen && screen.width >= LAYOUT_WIDTH) return;
 
   apply();
-  // Catches the tag being parsed, and the page putting its own value back.
-  // Observed on `document`, not documentElement: this runs so early that
-  // <html> may not exist yet, and observing null throws.
   new MutationObserver(apply).observe(document, {
     childList: true, subtree: true, attributes: true, attributeFilter: ['content']
   });
   document.addEventListener('DOMContentLoaded', apply);
+})();
+
+// --- Custom Portrait Grid CSS + Fixed Player Seats (4+ players) ---
+(function () {
+  'use strict';
+  if (window.__customPortraitCss) return;
+  window.__customPortraitCss = true;
+
+  var TRACK_SEL = '[class*="gameplay-bar-height"] .overflow-hidden > .flex:has(> div[style*="flex-shrink"] .ph-no-capture):has(> :nth-child(5))';
+
+  var CSS = `
+    [class*="gameplay-bar-height"] .overflow-hidden > .flex:has(> div[style*="flex-shrink"] .ph-no-capture):has(> :nth-child(4)) {
+      display: grid !important;
+      transform: none !important;
+      transition: none !important;
+      width: 100% !important;
+    }
+    ${TRACK_SEL} > :first-child {
+      display: none !important;
+    }
+    [class*="gameplay-bar-height"] .overflow-hidden > .flex:has(> div[style*="flex-shrink"] .ph-no-capture):has(> :nth-child(4):last-child),
+    [class*="gameplay-bar-height"] .overflow-hidden > .flex:has(> div[style*="flex-shrink"] .ph-no-capture):has(> :nth-child(5):last-child) {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+    [class*="gameplay-bar-height"] .overflow-hidden > .flex:has(> div[style*="flex-shrink"] .ph-no-capture):has(> :nth-child(6):last-child),
+    [class*="gameplay-bar-height"] .overflow-hidden > .flex:has(> div[style*="flex-shrink"] .ph-no-capture):has(> :nth-child(7):last-child) {
+      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    }
+    [class*="gameplay-bar-height"] .overflow-hidden > .flex:has(> div[style*="flex-shrink"] .ph-no-capture):has(> :nth-child(8)) {
+      grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    }
+    [class*="gameplay-bar-height"] .overflow-hidden > .flex:has(> div[style*="flex-shrink"] .ph-no-capture):has(> :nth-child(6):last-child)::after,
+    [class*="gameplay-bar-height"] .overflow-hidden > .flex:has(> div[style*="flex-shrink"] .ph-no-capture):has(> :nth-child(8):last-child)::after {
+      content: "";
+      display: block;
+      order: 99 !important;
+      background-color: var(--color-black-80, #16161a);
+      border-bottom: 1px solid rgba(0, 0, 0, 0.35);
+    }
+    [class*="gameplay-bar-height"] .overflow-hidden > .flex:has(> div[style*="flex-shrink"] .ph-no-capture):has(> :nth-child(4)) > div {
+      width: 100% !important;
+      min-width: 0 !important;
+      flex-shrink: 1 !important;
+    }
+    [class*="gameplay-bar-height"] .overflow-hidden > .flex:has(> div[style*="flex-shrink"] .ph-no-capture):has(> :nth-child(4)) > div > div {
+      height: 100% !important;
+      padding-top: 5px !important;
+      padding-bottom: 5px !important;
+      border-bottom: 1px solid rgba(0, 0, 0, 0.35) !important;
+    }
+    [class*="gameplay-bar-height"] .overflow-hidden > .flex:has(> div[style*="flex-shrink"] .ph-no-capture):has(> :nth-child(4)) > div > div > div {
+      gap: 2px !important;
+    }
+  `;
+
+  var seatState = null;
+  var observerStarted = false;
+
+  function injectCss() {
+    var target = document.head || document.documentElement;
+    if (!target) return;
+    var existing = document.getElementById('custom-portrait-css');
+    if (existing) {
+      if (document.head && document.head.lastElementChild !== existing) {
+        document.head.appendChild(existing);
+      }
+      return;
+    }
+    var style = document.createElement('style');
+    style.id = 'custom-portrait-css';
+    style.textContent = CSS;
+    target.appendChild(style);
+  }
+
+  function lockSeats() {
+    var track = document.querySelector(TRACK_SEL);
+    if (!track) {
+      seatState = null;
+      return;
+    }
+    var cards = Array.prototype.slice.call(track.children, 1);
+    var n = cards.length;
+    if (n < 4) return;
+
+    var names = cards.map(function (c) {
+      var el = c.querySelector('.ph-no-capture');
+      return el ? el.textContent.trim() : '';
+    });
+    if (names.some(function (name) { return !name; })) return;
+
+    var path = location.pathname;
+    var needReset =
+      !seatState ||
+      seatState.path !== path ||
+      seatState.count !== n ||
+      names.indexOf(seatState.anchorName) === -1;
+
+    if (needReset) {
+      var counts = {};
+      names.forEach(function (name) { counts[name] = (counts[name] || 0) + 1; });
+      var anchorIdx = names.findIndex(function (name) { return counts[name] === 1; });
+      if (anchorIdx === -1) return;
+      seatState = { path: path, count: n, anchorName: names[anchorIdx], anchorHome: anchorIdx };
+    }
+
+    var curIdx = names.indexOf(seatState.anchorName);
+    if (curIdx === -1) return;
+
+    var shift = (seatState.anchorHome - curIdx + n) % n;
+    cards.forEach(function (card, i) {
+      var slot = String((i + shift) % n);
+      if (card.style.order !== slot) card.style.order = slot;
+    });
+  }
+
+  function startObserver() {
+    if (observerStarted || !document.body) return;
+    observerStarted = true;
+    lockSeats();
+    new MutationObserver(lockSeats).observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true
+    });
+  }
+
+  injectCss();
+  startObserver();
+  document.addEventListener('DOMContentLoaded', function () {
+    injectCss();
+    startObserver();
+  });
+  window.addEventListener('load', function () {
+    injectCss();
+    startObserver();
+  });
 })();
